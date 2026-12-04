@@ -1,0 +1,101 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// PLAYER: self-registered. ADMIN / SUPER_ADMIN: staff, created only by a SUPER_ADMIN
+/// (the first SUPER_ADMIN comes from `npm run db:seed`). Staff and player accounts are separate.
+enum Role {
+  PLAYER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum AuditAction {
+  STAFF_CREATED
+  ROLE_CHANGED
+  USER_DISABLED
+  USER_ENABLED
+  PASSWORD_CHANGED
+  SUPER_ADMIN_SEEDED
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  /// Stored lowercased and trimmed.
+  email              String    @unique
+  passwordHash       String
+  role               Role      @default(PLAYER)
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  /// Set for accounts created with a temporary password; cleared on password change.
+  mustChangePassword Boolean   @default(false)
+  /// Disabled accounts cannot sign in and their sessions are revoked.
+  disabledAt         DateTime?
+  createdById        String?   @db.Uuid
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions     Session[]
+  createdBy    User?      @relation("CreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  created      User[]     @relation("CreatedBy")
+  auditActions AuditLog[] @relation("AuditActor")
+  auditTargets AuditLog[] @relation("AuditTarget")
+
+  @@index([role])
+}
+
+/// One row per signed-in device. Holds the refresh-token family.
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  /// Absolute lifetime: the session cannot be refreshed past this point.
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+/// Refresh tokens are single use. Only the SHA-256 hash is stored.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  sessionId String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+/// Append-only record of security-relevant staff actions.
+model AuditLog {
+  id           String      @id @default(uuid()) @db.Uuid
+  action       AuditAction
+  /// Null for system actions (e.g. the seed).
+  actorId      String?     @db.Uuid
+  targetUserId String?     @db.Uuid
+  /// Small, non-sensitive details only (e.g. { from: "ADMIN", to: "SUPER_ADMIN" }). Never passwords.
+  metadata     Json?
+  ip           String?
+  createdAt    DateTime    @default(now())
+
+  actor  User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  target User? @relation("AuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId])
+  @@index([createdAt])
+}
