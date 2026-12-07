@@ -22,6 +22,20 @@ enum AuditAction {
   USER_ENABLED
   PASSWORD_CHANGED
   SUPER_ADMIN_SEEDED
+  BANNER_CREATED
+  BANNER_UPDATED
+  BANNER_DELETED
+  THEME_CREATED
+  THEME_UPDATED
+  THEME_DELETED
+  THEME_ACTIVATED
+}
+
+/// Who sees a home-page banner.
+enum BannerAudience {
+  EVERYONE
+  SIGNED_OUT
+  SIGNED_IN
 }
 
 model User {
@@ -45,6 +59,8 @@ model User {
   created      User[]     @relation("CreatedBy")
   auditActions AuditLog[] @relation("AuditActor")
   auditTargets AuditLog[] @relation("AuditTarget")
+  banners      Banner[]   @relation("BannerCreatedBy")
+  themes       Theme[]    @relation("ThemeCreatedBy")
 
   @@index([role])
 }
@@ -98,4 +114,65 @@ model AuditLog {
 
   @@index([targetUserId])
   @@index([createdAt])
+}
+
+/// Home-page banner managed by staff. Each banner has its own desktop and mobile image.
+model Banner {
+  id             String         @id @default(uuid()) @db.Uuid
+  title          String
+  description    String?
+  ctaLabel       String?
+  /// Same-origin path ("/lobby") or https URL; validated on write.
+  ctaUrl         String?
+  audience       BannerAudience @default(EVERYONE)
+  isActive       Boolean        @default(true)
+  /// Lower first.
+  sortOrder      Int            @default(0)
+  desktopImageId String         @unique @db.Uuid
+  mobileImageId  String         @unique @db.Uuid
+  createdById    String?        @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  desktopImage BannerImage @relation("BannerDesktopImage", fields: [desktopImageId], references: [id])
+  mobileImage  BannerImage @relation("BannerMobileImage", fields: [mobileImageId], references: [id])
+  createdBy    User?       @relation("BannerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([isActive, sortOrder])
+}
+
+/// Uploaded banner image bytes. Kept apart from Banner so listing banners never loads them.
+/// Immutable: replacing an image creates a new row (so its URL can be cached forever).
+model BannerImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// Detected from the file's magic bytes, never from the client's claim.
+  mimeType  String
+  byteSize  Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  desktopFor Banner? @relation("BannerDesktopImage")
+  mobileFor  Banner? @relation("BannerMobileImage")
+}
+
+/// Color theme for the player-facing site. Two built-in themes (Dark, Light) are inserted by
+/// the `themes` migration; staff add custom ones. Staff pages always use the built-in Dark.
+model Theme {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  /// Built-in themes can be activated but not edited or deleted.
+  isBuiltIn   Boolean  @default(false)
+  /// The theme players see. Exactly one is active; activation runs SERIALIZABLE.
+  isActive    Boolean  @default(false)
+  /// Lowercase "#rrggbb", validated on write (they are written into a stylesheet).
+  background  String
+  foreground  String
+  accent      String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("ThemeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([isActive])
 }

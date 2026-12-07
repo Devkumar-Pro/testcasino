@@ -28,6 +28,21 @@ describe("toApiError", () => {
     expect(err.retryAfterSeconds).toBe(120);
   });
 
+  it("is idempotent, so thunks re-normalizing the interceptor's rejection keep the real code", () => {
+    const once = toApiError(
+      httpError(401, { success: false, error: { code: "INVALID_CREDENTIALS", message: "x" } }),
+    );
+    expect(toApiError(once)).toEqual(once);
+    expect(toApiError(once).message).toBe(USER_MESSAGES.INVALID_CREDENTIALS);
+  });
+
+  it("re-derives the message of a payload and rejects look-alikes with unknown codes", () => {
+    expect(toApiError({ code: "RATE_LIMITED", status: 429, message: "<b>spoof</b>" }).message).toBe(
+      USER_MESSAGES.RATE_LIMITED,
+    );
+    expect(toApiError({ code: "WEIRD", status: 400, message: "x" }).code).toBe("INTERNAL_ERROR");
+  });
+
   it("drops malformed details", () => {
     const err = toApiError(httpError(400, { error: { code: "VALIDATION_ERROR", details: "<script>" } }));
     expect(err.fieldErrors).toBeUndefined();

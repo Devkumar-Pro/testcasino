@@ -8,10 +8,10 @@ export default async function AuthLayout({ children }: LayoutProps<"/">) {
   if (user) redirect(user.mustChangePassword ? ROUTES.changePassword : homeFor(user.role));
 
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <div className="flex flex-1 items-center justify-center p-6">
       <div className="w-full max-w-sm rounded-xl border border-zinc-800 bg-zinc-900/60 p-6 shadow-lg">
         {children}
       </div>
-    </main>
+    </div>
   );
 }

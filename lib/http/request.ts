@@ -39,6 +39,74 @@ export async function parseJson<S extends z.ZodType>(
   return parsed.data;
 }
 
+const tooLarge = () => new AppError(413, "PAYLOAD_TOO_LARGE", "Request body too large");
+
+/** Reads the body, aborting as soon as it passes `maxBytes` (Content-Length can be absent or wrong). */
+async function readBodyCapped(req: NextRequest, maxBytes: number): Promise<Blob> {
+  if (!req.body) return new Blob([]);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return new Blob(chunks);
+}
+
+/**
+ * Reads a multipart/form-data body with a size cap. Text fields are validated with
+ * `schema` (unknown keys stripped, like parseJson); files are returned by field name
+ * for the caller to validate. Throws AppError on failure.
+ */
+export async function parseMultipart<S extends z.ZodType>(
+  req: NextRequest,
+  schema: S,
+  options: { maxBytes: number },
+): Promise<{ fields: z.infer<S>; files: Map<string, File> }> {
+  const contentType = req.headers.get("content-type") ?? "";
+  if (!/^multipart\/form-data\s*;/i.test(contentType)) {
+    throw new AppError(400, "BAD_REQUEST", "Request body must be multipart/form-data");
+  }
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > options.maxBytes) throw tooLarge();
+
+  const body = await readBodyCapped(req, options.maxBytes);
+  let form: FormData;
+  try {
+    form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+  } catch {
+    throw new AppError(400, "BAD_REQUEST", "Malformed multipart body");
+  }
+
+  const raw: Record<string, string> = {};
+  const files = new Map<string, File>();
+  for (const [key, value] of form.entries()) {
+    if (typeof value === "string") {
+      if (!(key in raw)) raw[key] = value;
+    } else if (!files.has(key)) {
+      files.set(key, value);
+    }
+  }
+
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "Invalid request",
+      parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+    );
+  }
+  return { fields: parsed.data, files };
+}
+
 /**
  * Client IP for rate limiting and session metadata.
  *

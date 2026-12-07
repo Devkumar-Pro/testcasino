@@ -9,6 +9,8 @@ export const ROUTES = {
   account: "/account",
   changePassword: "/account/password",
   adminUsers: "/admin/users",
+  adminBanners: "/admin/banners",
+  adminThemes: "/admin/themes",
 } as const;
 
 export const DEFAULT_AFTER_LOGIN = ROUTES.lobby;

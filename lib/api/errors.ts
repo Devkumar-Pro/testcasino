@@ -27,8 +27,25 @@ function isFieldErrors(value: unknown): value is FieldError[] {
   );
 }
 
-/** Normalizes anything thrown by the HTTP layer. Never exposes raw server bodies. */
+const isClientErrorCode = (value: unknown): value is ClientErrorCode =>
+  typeof value === "string" && Object.hasOwn(USER_MESSAGES, value);
+
+/** Already normalized (the http.ts interceptor rejects with this shape). */
+function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
+  if (typeof value !== "object" || value === null) return false;
+  const { code, status } = value as Partial<ApiErrorPayload>;
+  return isClientErrorCode(code) && (status === null || typeof status === "number");
+}
+
+/**
+ * Normalizes anything thrown by the HTTP layer. Never exposes raw server bodies.
+ * Idempotent: an already-normalized payload keeps its code (thunks call this on what
+ * the interceptor rejected with); its message is re-derived from the fixed copy.
+ */
 export function toApiError(error: unknown): ApiErrorPayload {
+  if (isApiErrorPayload(error)) {
+    return { ...error, message: USER_MESSAGES[error.code] };
+  }
   if (isAxiosError(error)) {
     if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
       return { code: "TIMEOUT", status: null, message: USER_MESSAGES.TIMEOUT };

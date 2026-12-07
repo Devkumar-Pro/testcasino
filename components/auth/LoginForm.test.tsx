@@ -36,6 +36,11 @@ describe("LoginForm", () => {
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
   });
 
+  it("falls back to POST, so a pre-hydration submit never puts the password in the URL", () => {
+    renderWithStore(<LoginForm />);
+    expect(screen.getByRole("form", { name: "Sign in" })).toHaveAttribute("method", "post");
+  });
+
   it("validates on the client without calling the API", async () => {
     renderWithStore(<LoginForm />);
     await fillAndSubmit("not-an-email", "");

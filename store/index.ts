@@ -2,12 +2,16 @@ import { combineReducers, configureStore } from "@reduxjs/toolkit";
 import { authReducer, initialAuthState } from "@/store/slices/authSlice";
 import { sessionsReducer } from "@/store/slices/sessionsSlice";
 import { adminUsersReducer } from "@/store/slices/adminUsersSlice";
+import { adminBannersReducer } from "@/store/slices/adminBannersSlice";
+import { adminThemesReducer } from "@/store/slices/adminThemesSlice";
 import type { PublicUser } from "@/services/auth.service";
 
 const rootReducer = combineReducers({
   auth: authReducer,
   sessions: sessionsReducer,
   adminUsers: adminUsersReducer,
+  adminBanners: adminBannersReducer,
+  adminThemes: adminThemesReducer,
 });
 
 export type RootState = ReturnType<typeof rootReducer>;

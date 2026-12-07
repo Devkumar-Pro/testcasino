@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { getClientIp, parseJson } from "@/lib/http/request";
+import { getClientIp, parseJson, parseMultipart } from "@/lib/http/request";
 
 const req = (headers: Record<string, string> = {}, body?: string) =>
   new NextRequest("http://localhost:3000/api/x", { method: "POST", headers, body });
@@ -55,5 +55,55 @@ describe("parseJson", () => {
   it("rejects oversized bodies with 413", async () => {
     const big = JSON.stringify({ name: "x".repeat(20_000) });
     await expect(parseJson(req({}, big), schema)).rejects.toMatchObject({ status: 413 });
+  });
+});
+
+describe("parseMultipart", () => {
+  const schema = z.object({ title: z.string().min(1) });
+  const multipart = (form: FormData, headers: Record<string, string> = {}) =>
+    new NextRequest("http://localhost:3000/api/x", { method: "POST", body: form, headers });
+
+  it("validates text fields and returns files by name", async () => {
+    const form = new FormData();
+    form.append("title", "Hello");
+    form.append("role", "ADMIN");
+    form.append("desktopImage", new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }));
+
+    const { fields, files } = await parseMultipart(multipart(form), schema, { maxBytes: 10_000 });
+    expect(fields).toEqual({ title: "Hello" });
+    expect(files.get("desktopImage")?.size).toBe(3);
+  });
+
+  it("rejects invalid fields with details", async () => {
+    const form = new FormData();
+    form.append("title", "");
+    await expect(parseMultipart(multipart(form), schema, { maxBytes: 10_000 })).rejects.toMatchObject({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      details: [expect.objectContaining({ path: "title" })],
+    });
+  });
+
+  it("rejects bodies that are not multipart", async () => {
+    await expect(
+      parseMultipart(req({ "content-type": "application/json" }, '{"title":"a"}'), schema, { maxBytes: 10_000 }),
+    ).rejects.toMatchObject({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  it("enforces the size cap even without a Content-Length header", async () => {
+    const form = new FormData();
+    form.append("title", "a");
+    form.append("file", new File([new Uint8Array(5_000)], "big.bin"));
+    await expect(parseMultipart(multipart(form), schema, { maxBytes: 1_000 })).rejects.toMatchObject({
+      status: 413,
+    });
+  });
+
+  it("rejects an oversized declared Content-Length before reading", async () => {
+    const form = new FormData();
+    form.append("title", "a");
+    await expect(
+      parseMultipart(multipart(form, { "content-length": "999999" }), schema, { maxBytes: 1_000 }),
+    ).rejects.toMatchObject({ status: 413 });
   });
 });

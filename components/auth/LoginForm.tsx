@@ -58,7 +58,14 @@ export function LoginForm({ next }: { next?: string }) {
   const formError = error?.code === "VALIDATION_ERROR" ? null : formErrorMessage(error);
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4" aria-label="Sign in">
+    <form
+      // POST: if JS has not loaded yet, a native submit must never put the password in the URL.
+      method="post"
+      onSubmit={onSubmit}
+      noValidate
+      className="flex flex-col gap-4"
+      aria-label="Sign in"
+    >
       {formError && <Alert>{formError}</Alert>}
 
       <TextField
